@@ -1,4 +1,4 @@
-// 服务端
+﻿// 服务端
 
 #include <stdio.h>
 #include <windows.h>
@@ -38,15 +38,23 @@ int main() {
 	printf("waiting client connect\r\n");
 	SOCKET client_socket = accept(server_socket, (sockaddr*)&client_addr, &client_addr_len);
 	printf("client connect success\r\n");
-	// 6 等待客户端socket发送数据
+	// 6 等待客户端 socket 发送数据
 	char buffer[1024];
-	// 返回接收到数据的长度
-	int len = recv(client_socket, buffer, 1024, 0);
-	printf("server recv data:%s\r\n", buffer);
-	// 7 发送数据
-	send(client_socket, buffer, 1024, 0);
-	printf("server send data:%s\r\n", buffer);
-	getchar();
+	while (true) { // 永久的接收数据
+		// 返回接收到数据的长度 recv：阻塞等待接受数据
+		int len = recv(client_socket, buffer, 1024, 0);
+		fwrite(buffer, 1, len, stdout);
+		fwrite("\r\n----\r\n", 1, 8, stdout);
+		// printf("server recv data:%s\r\n", buffer);
+		// 7 发送数据
+		//send(client_socket, buffer, 1024, 0);
+		//printf("send recv data:%s\r\n", buffer);
+		// 模拟一下服务器处理命令（耗时一秒）
+		Sleep(1000);
+	}
+	// 程序结束 关闭套接字
+	closesocket(client_socket);
+	closesocket(server_socket);
 	// 清除网络环境
 	WSACleanup();
 	return 0;

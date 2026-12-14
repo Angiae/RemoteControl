@@ -1,4 +1,4 @@
-// 客户端
+﻿// 客户端
 
 #include <stdio.h>
 #include <windows.h>
@@ -30,15 +30,24 @@ int main() {
 	// 4 向服务器发送数据
 	char buffer[1024] = "hello server";
 	char recv_buffer[1024];
-	send(client_socket, buffer, 1024, 0);
-	printf("client send data:%s\r\n", buffer);
-	// 5 等待接收数据
-	int len = recv(client_socket, recv_buffer, 1024, 0);
-	if (len > 0) {
-		printf("client recv data:%s\r\n", recv_buffer);
+	int count = 0; // 记录发送数据的个数
+	while (true) {
+		++count;
+		// 准备发送数据 sprintf：把一个格式化字符串写入缓冲区
+		sprintf_s(buffer, "packet:%d", count);
+		// 接受用户输入 stdin：标准输入
+		//printf("请输入要发送的数据：");
+		//fgets(buffer, 1024, stdin);
+		send(client_socket, buffer, 20, 0);
+		printf("client send data:%s\r\n", buffer);
+		// 5 等待接收数据
+		//int len = recv(client_socket, recv_buffer, 1024, 0);
+		//if (len > 0) {
+		//	printf("client recv data:%s\r\n", recv_buffer);
+		//}
 	}
-	getchar();
-	
+
+	closesocket(client_socket);
 	WSACleanup();
 	return 0;
 }
