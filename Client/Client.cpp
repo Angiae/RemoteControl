@@ -5,6 +5,21 @@
 
 #pragma comment(lib, "ws2_32.lib")
 
+// 将这个结构体按1字节对齐
+#pragma pack(push, 1)
+struct PacketHeader {
+	int magic;// 4字节包头
+	int cmd;// 4字节命令号
+	int body_len;// 数据长度
+};
+#pragma pack(pop)
+
+struct Packet
+{
+	PacketHeader header;// 包头
+	char body[];// 包数据
+};
+
 int main() {
 	// 客户端网络编程步骤：创建 socket 连接
 	// 1 初始化网络环境
@@ -38,13 +53,24 @@ int main() {
 		// 接受用户输入 stdin：标准输入
 		//printf("请输入要发送的数据：");
 		//fgets(buffer, 1024, stdin);
-		send(client_socket, buffer, 20, 0);
+		// malloc：内存分配 m：memory alloc：分配 参数是字节数
+		Packet* packet = (Packet*)malloc(sizeof(PacketHeader) + 10); // 这里的10是 packet:%d 的长度
+		packet->header.magic = 0x55AA77CC; // 包头
+		packet->header.cmd = 2000;
+		packet->header.body_len = 10; // 数据长度
+		// 内存复制函数 _Dst
+		memcpy(packet->body, buffer, 10);
+		send(client_socket, (char*)&packet->header.magic, packet->header.body_len + sizeof(PacketHeader), 0);
+		// malloc 是动态分配的内存，使用了要释放，不然会导致内存泄漏
+		free(packet);
 		printf("client send data:%s\r\n", buffer);
 		// 5 等待接收数据
 		//int len = recv(client_socket, recv_buffer, 1024, 0);
 		//if (len > 0) {
 		//	printf("client recv data:%s\r\n", recv_buffer);
 		//}
+		// Sleep可以让程序休眠（不执行）
+		Sleep(10);
 	}
 
 	closesocket(client_socket);
