@@ -42,38 +42,41 @@ int HandelKeyboard(Packet* packet);
 int HandleTestConnect(Packet* packet);
 
 SOCKET g_server_socket;
+SOCKET g_client_socket;
 
 int main() {
-	if (InitServer() != 0) {
-		printf("启动服务失败");
-		return 0;
-	}
-	// 5 等待客户端链接，会返回客户端socket
-	SOCKADDR_IN client_addr;
-	int client_addr_len = sizeof(SOCKADDR_IN);
-	// 会阻塞等待 等待客户端链接
-	printf("waiting client connect\r\n");
-	SOCKET client_socket = accept(g_server_socket, (sockaddr*)&client_addr, &client_addr_len);
-	printf("client connect success\r\n");
-	// 6 等待客户端 socket 发送数据
-	char* buffer = (char*)malloc(RECV_BUFFER_SIZE);
-	// 记录缓冲区当前数据的长度
-	static int index = 0;
-	while (true) { // 永久的接收数据
-		int len = recv(client_socket, buffer + index, RECV_BUFFER_SIZE - index, 0);
-		index += len; // index = 5
-		Packet* packet = ParsePacket(buffer, index); // 假设解析了3个字节
-		index -= GetPacketLen(packet); // index - 3 = 2
-		memmove(buffer, buffer + GetPacketLen(packet), index);
-		HandleCommand(packet);
-		free(packet);
-	}
+	//if (InitServer() != 0) {
+	//	printf("启动服务失败");
+	//	return 0;
+	//}
+	//// 5 等待客户端链接，会返回客户端socket
+	//SOCKADDR_IN client_addr;
+	//int client_addr_len = sizeof(SOCKADDR_IN);
+	//// 会阻塞等待 等待客户端链接
+	//printf("waiting client connect\r\n");
+	//SOCKET client_socket = accept(g_server_socket, (sockaddr*)&client_addr, &client_addr_len);
+	//printf("client connect success\r\n");
+	//// 6 等待客户端 socket 发送数据
+	//char* buffer = (char*)malloc(RECV_BUFFER_SIZE);
+	//// 记录缓冲区当前数据的长度
+	//static int index = 0;
+	//while (true) { // 永久的接收数据
+	//	int len = recv(client_socket, buffer + index, RECV_BUFFER_SIZE - index, 0);
+	//	index += len; // index = 5
+	//	Packet* packet = ParsePacket(buffer, index); // 假设解析了3个字节
+	//	index -= GetPacketLen(packet); // index - 3 = 2
+	//	memmove(buffer, buffer + GetPacketLen(packet), index);
+	//	HandleCommand(packet);
+	//	free(packet);
+	//}
 
-	// 程序结束 关闭套接字
-	closesocket(client_socket);
-	closesocket(g_server_socket);
-	// 清除网络环境
-	WSACleanup();
+	//// 程序结束 关闭套接字
+	//closesocket(client_socket);
+	//closesocket(g_server_socket);
+	//// 清除网络环境
+	//WSACleanup();
+
+	HandleScreen(NULL);
 	return 0;
 }
 
@@ -98,10 +101,63 @@ int HandleCommand(Packet* packet) {
 	}
 	return ret;
 }
-
+#include <atlimage.h>
+#include <ShellScalingApi.h>
 int HandleScreen(Packet* packet) {
+	// 开启DPI的动态感知-才能拿到真实的屏幕宽高
+	SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 	// 获取本地屏幕
-	// 发送
+	// 1 创建一个image对象
+	CImage image;
+	// 2 拿到屏幕的上下文
+	HDC hScreen = GetDC(NULL);
+	// 3 拿到屏幕的像素位宽
+	int bitWidth = GetDeviceCaps(hScreen, BITSPIXEL);
+	printf("bitWidth:%d\r\n", bitWidth);
+	// 4 拿到屏幕的宽高（以像素为单位）
+	int sWidth = GetSystemMetrics(SM_CXSCREEN);
+	int sHeight = GetSystemMetrics(SM_CYSCREEN);
+
+	printf("width:%d height:%d", sWidth, sHeight);
+	image.Create(sWidth, sHeight, bitWidth);
+	// 5 把屏幕数据复制到image里面
+	BitBlt(image.GetDC(), 0, 0, sWidth, sHeight, hScreen, 0, 0, SRCCOPY);
+	// 释放屏幕的上下文
+	ReleaseDC(NULL, hScreen);
+	// 转为一个网络流
+	// image.Save("test.png", ::Gdiplus::ImageFormatPNG);
+	// 从堆上申请一块可变化的空间
+	HGLOBAL hMen = GlobalAlloc(GMEM_MOVEABLE, 0);
+	if (hMen == NULL) {
+		// 分配空间失败
+		return -1;
+	}
+	// 创建一个内存流，这里
+	IStream* pStream = NULL;
+	HRESULT ret = CreateStreamOnHGlobal(hMen, true, &pStream);
+	if (ret == S_OK) {
+		// 将文件保存到内存流里面 schar char char char echar pStream = echar
+		image.Save(pStream, ::Gdiplus::ImageFormatPNG);
+		// 将流指针放到开头 pStream = schar STREAM_SEEK_SET：开头
+		LARGE_INTEGER lg = {0};
+		pStream->Seek(lg, STREAM_SEEK_SET, NULL);
+		// 接下来获取这个流指针
+		char* pdata = (char*)GlobalLock(hMen);
+		// 获取流长度
+		int len = GlobalSize(hMen);
+		// 发送数据
+		Packet* packet = PackPacket(CMD_SCREEN, pdata, len);
+		send(g_client_socket, (char*)&packet->header.magic, sizeof(PacketHeader) + packet->header.body_len, 0);
+		free(packet);
+		// 解锁内存
+		GlobalUnlock(hMen);
+	}
+	// 释放流指针
+	pStream->Release();
+	// 释放全局内存
+	GlobalFree(hMen);
+	image.ReleaseDC();
+	// 通过网络发送
 	return 0;
 }
 
