@@ -21,15 +21,33 @@ struct Packet
 	char body[];// 包数据
 };
 
+enum CMD
+{
+	CMD_SCREEN = 1,
+	CMD_MOUSE = 2,
+	CMD_KEYBOARD = 4,
+	CMD_TSETCONNECT = 2026,
+};
+
 // 告诉编译器这个函数存在
 Packet* ParsePacket(char* buffer, int len);
 Packet* PackPacket(int cmd, char* buffer, int buffer_len);
 int GetPacketLen(Packet* packet);
 int InitServer();
+
+int HandleCommand(Packet* packet);
+int HandleScreen(Packet* packet);
+int HandleMouse(Packet* packet);
+int HandelKeyboard(Packet* packet);
+int HandleTestConnect(Packet* packet);
+
 SOCKET g_server_socket;
 
 int main() {
-	InitServer();
+	if (InitServer() != 0) {
+		printf("启动服务失败");
+		return 0;
+	}
 	// 5 等待客户端链接，会返回客户端socket
 	SOCKADDR_IN client_addr;
 	int client_addr_len = sizeof(SOCKADDR_IN);
@@ -42,46 +60,60 @@ int main() {
 	// 记录缓冲区当前数据的长度
 	static int index = 0;
 	while (true) { // 永久的接收数据
-		// 返回接收到数据的长度 recv：阻塞等待接受数据
-		// char char char char char:接收到的数据
-		// char char char char：第一次用了四个字节，还剩一个字节没用
-		// char 
-		// char(nchar) nchar nchar nchar nchar：第二次接受到的数据
-		// char nchar nchar nchar nchar nchar
-		// RECV_BUFFER_SIZE - index 剩余缓冲区大小
 		int len = recv(client_socket, buffer + index, RECV_BUFFER_SIZE - index, 0);
 		index += len; // index = 5
-		// 依照协议解析数据-把数据读出来
-		// char char char char char
-		// 把缓冲区总长度传进
 		Packet* packet = ParsePacket(buffer, index); // 假设解析了3个字节
 		index -= GetPacketLen(packet); // index - 3 = 2
-		// 清理已经解析的数据
-		// char1 char2 char3 : char4 char5 index = 5
 		memmove(buffer, buffer + GetPacketLen(packet), index);
-		// char4 char5 0 0 0 0 
-		// 一个可持续的缓冲区就准备好了
-		// 换种打印方式 fwrite buffer stdout：标准输出（控制台）
-		//fwrite(buffer, 1, len, stdout);
-		//fwrite("\r\n----\r\n", 1, 8, stdout);
-		printf("server recv packet->body:%s\r\n", packet->body);
-		printf("server recv packet->header.magic:%x\r\n", packet->header.magic);
-		printf("server recv packet->header.cmd:%d\r\n", packet->header.cmd);
-		printf("server recv packet->header.body_len:%d\r\n", packet->header.body_len);
-		printf("----------------\r\n");
-		// 7 发送数据
-		Packet* pck = PackPacket(packet->header.cmd, packet->body, packet->header.body_len);
+		HandleCommand(packet);
 		free(packet);
-		send(client_socket, (char*)&pck->header.magic, 1024, 0);
-		printf("send recv data:%s\r\n", pck->body);
-		// 模拟一下服务器处理命令（耗时一秒）
-		// Sleep(500);
 	}
+
 	// 程序结束 关闭套接字
 	closesocket(client_socket);
 	closesocket(g_server_socket);
 	// 清除网络环境
 	WSACleanup();
+	return 0;
+}
+
+int HandleCommand(Packet* packet) {
+	int ret = 0;
+	switch (packet->header.cmd)
+	{
+	case CMD_SCREEN: // 发送屏幕命令
+		ret = HandleScreen(packet);
+		break;
+	case CMD_MOUSE: // 发送鼠标命令
+		ret = HandleMouse(packet);
+		break;
+	case CMD_KEYBOARD: // 发送键盘命令
+		ret = HandelKeyboard(packet);
+		break;
+	case CMD_TSETCONNECT: // 发送测试命令
+		ret = HandleTestConnect(packet);
+		break;
+	default:
+		break;
+	}
+	return ret;
+}
+
+int HandleScreen(Packet* packet) {
+	// 获取本地屏幕
+	// 发送
+	return 0;
+}
+
+int HandleMouse(Packet* packet) {
+	return 0;
+}
+
+int HandelKeyboard(Packet* packet) {
+	return 0;
+}
+
+int HandleTestConnect(Packet* packet) {
 	return 0;
 }
 
@@ -92,14 +124,11 @@ int GetPacketLen(Packet* packet) {
 }
 
 Packet* ParsePacket(char* buffer, int len) {
-	// char char char char char char char char
-	// 第一个char地址转为int指针，为什么转int指针，这样可以取他的值四个字节
 	// magic cmd body_len data
 	Packet pck;
 	Packet* ppck;
 	// 用来当前记录解析到哪个字节了
 	int index = 0;
-	// 4字节包头 4字节命令号 4字节数据长度 数据
 	for (; index < len; index++) {
 		// 找包头
 		if (*(int*)(buffer + index) == 0x55AA77CC) { // 找到包头
@@ -114,7 +143,6 @@ Packet* ParsePacket(char* buffer, int len) {
 	index += 4;
 	// 获取数据
 	if (pck.header.body_len > 0) {
-		// 创建接受缓冲区
 		ppck = (Packet*)malloc(sizeof(PacketHeader) + pck.header.body_len);
 		// 拷贝用户数据
 		memcpy(ppck->body, buffer + index, pck.header.body_len);
@@ -144,7 +172,7 @@ int InitServer() {
 	g_server_socket = socket(AF_INET, SOCK_STREAM, 0);
 	if (g_server_socket == INVALID_SOCKET) {
 		printf("startup server socket error\r\n");
-		return 0;
+		return -1;
 	}
 	// 3 给服务器socket绑定地址
 	// 准备一个地址
@@ -154,11 +182,12 @@ int InitServer() {
 	server_addr.sin_addr.S_un.S_addr = inet_addr("172.26.211.87"); // 0.0.0.0 监听服务器上所有的ip
 	if (bind(g_server_socket, (sockaddr*)&server_addr, sizeof(SOCKADDR_IN)) == SOCKET_ERROR) {
 		printf("bind server socket error\r\n");
-		return 0;
+		return -2;
 	}
 	// 4 开启服务器socket监听 backlog：允许完成三次握手的客户端数量
 	if (listen(g_server_socket, 1) == SOCKET_ERROR) {
 		printf("start listen error\r\n");
-		return 0;
+		return -3;
 	}
+	return 0;
 }
