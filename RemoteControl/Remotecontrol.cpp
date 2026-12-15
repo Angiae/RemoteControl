@@ -23,6 +23,7 @@ struct Packet
 
 // 告诉编译器这个函数存在
 Packet* ParsePacket(char* buffer, int len);
+Packet* PackPacket(int cmd, char* buffer, int buffer_len);
 int GetPacketLen(Packet* packet);
 
 int main() {
@@ -85,14 +86,18 @@ int main() {
 		// 换种打印方式 fwrite buffer stdout：标准输出（控制台）
 		//fwrite(buffer, 1, len, stdout);
 		//fwrite("\r\n----\r\n", 1, 8, stdout);
-		printf("server recv data:%s\r\n", packet->body);
+		printf("server recv packet->body:%s\r\n", packet->body);
+		printf("server recv packet->header.magic:%x\r\n", packet->header.magic);
+		printf("server recv packet->header.cmd:%d\r\n", packet->header.cmd);
+		printf("server recv packet->header.body_len:%d\r\n", packet->header.body_len);
 		printf("----------------\r\n");
-		free(packet);
 		// 7 发送数据
-		//send(client_socket, buffer, 1024, 0);
-		//printf("send recv data:%s\r\n", buffer);
+		Packet* pck = PackPacket(packet->header.cmd, packet->body, packet->header.body_len);
+		free(packet);
+		send(client_socket, (char*)&pck->header.magic, 1024, 0);
+		printf("send recv data:%s\r\n", pck->body);
 		// 模拟一下服务器处理命令（耗时一秒）
-		Sleep(500);
+		// Sleep(500);
 	}
 	// 程序结束 关闭套接字
 	closesocket(client_socket);
@@ -139,4 +144,15 @@ Packet* ParsePacket(char* buffer, int len) {
 		memcpy(&ppck->header, &pck.header, sizeof(PacketHeader));
 		return ppck;
 	}
+}
+
+Packet* PackPacket(int cmd, char* buffer, int buffer_len) {
+	Packet* pck = (Packet*)malloc(buffer_len + sizeof(PacketHeader));
+	pck->header.magic = 0x55AA77CC;
+	pck->header.cmd = cmd;
+	pck->header.body_len = buffer_len;
+	if (buffer_len > 0 && buffer != NULL) {
+		memcpy(pck->body, buffer, buffer_len);
+	}
+	return pck;
 }

@@ -20,6 +20,9 @@ struct Packet
 	char body[];// 包数据
 };
 
+Packet* PackPacket(int cmd, char* buffer, int buffer_len);
+Packet* ParsePacket(char* buffer, int len);
+
 int main() {
 	// 客户端网络编程步骤：创建 socket 连接
 	// 1 初始化网络环境
@@ -43,37 +46,89 @@ int main() {
 	}
 	printf("server connect success\r\n");
 	// 4 向服务器发送数据
-	char buffer[1024] = "hello server";
-	char recv_buffer[1024];
+	char buffer[1024];
+#define RECV_BUFFER_LEN 1024 * 1024 * 1  
+	char* recv_buffer = (char*)malloc(RECV_BUFFER_LEN);
 	int count = 0; // 记录发送数据的个数
 	while (true) {
 		++count;
 		// 准备发送数据 sprintf：把一个格式化字符串写入缓冲区
-		sprintf_s(buffer, "packet:%d", count);
+		//sprintf_s(buffer, "packet:%d", count);
 		// 接受用户输入 stdin：标准输入
-		//printf("请输入要发送的数据：");
-		//fgets(buffer, 1024, stdin);
+		printf("请输入要发送的数据：");
+		fgets(buffer, 1024, stdin);
 		// malloc：内存分配 m：memory alloc：分配 参数是字节数
-		Packet* packet = (Packet*)malloc(sizeof(PacketHeader) + 10); // 这里的10是 packet:%d 的长度
-		packet->header.magic = 0x55AA77CC; // 包头
-		packet->header.cmd = 2000;
-		packet->header.body_len = 10; // 数据长度
+		//Packet* packet = (Packet*)malloc(sizeof(PacketHeader) + 10); // 这里的10是 packet:%d 的长度
+		//packet->header.magic = 0x55AA77CC; // 包头
+		//packet->header.cmd = 2000;
+		//packet->header.body_len = 10; // 数据长度
 		// 内存复制函数 _Dst
-		memcpy(packet->body, buffer, 10);
-		send(client_socket, (char*)&packet->header.magic, packet->header.body_len + sizeof(PacketHeader), 0);
+		//memcpy(packet->body, buffer, 10);
+		Packet* send_packet = PackPacket(2000, buffer, 10);
+		send(client_socket, (char*)&send_packet->header.magic, send_packet->header.body_len + sizeof(PacketHeader), 0);
 		// malloc 是动态分配的内存，使用了要释放，不然会导致内存泄漏
-		free(packet);
+		free(send_packet);
 		printf("client send data:%s\r\n", buffer);
 		// 5 等待接收数据
-		//int len = recv(client_socket, recv_buffer, 1024, 0);
-		//if (len > 0) {
-		//	printf("client recv data:%s\r\n", recv_buffer);
-		//}
+		int len = recv(client_socket, recv_buffer, RECV_BUFFER_LEN, 0);
+
+		if (len > 0) {
+			Packet* recv_packet = ParsePacket(recv_buffer, len);
+			printf("client recv packet->body:%s\r\n", recv_packet->body);
+			printf("client recv packet->header.magic:%x\r\n", recv_packet->header.magic);
+			printf("client recv packet->header.cmd:%d\r\n", recv_packet->header.cmd);
+			printf("client recv packet->header.body_len:%d\r\n", recv_packet->header.body_len);
+			free(recv_packet);
+		}
 		// Sleep可以让程序休眠（不执行）
-		Sleep(10);
+		// Sleep(10);
 	}
 
 	closesocket(client_socket);
 	WSACleanup();
 	return 0;
+}
+
+Packet* PackPacket(int cmd, char* buffer, int buffer_len) {
+	Packet* pck = (Packet*)malloc(buffer_len + sizeof(PacketHeader));
+	pck->header.magic = 0x55AA77CC;
+	pck->header.cmd = cmd;
+	pck->header.body_len = buffer_len;
+	if (buffer_len > 0 && buffer != NULL) {
+		memcpy(pck->body, buffer, buffer_len);
+	}
+	return pck;
+}
+
+Packet* ParsePacket(char* buffer, int len) {
+	// char char char char char char char char
+	// 第一个char地址转为int指针，为什么转int指针，这样可以取他的值四个字节
+	// magic cmd body_len data
+	Packet pck;
+	Packet* ppck;
+	// 用来当前记录解析到哪个字节了
+	int index = 0;
+	// 4字节包头 4字节命令号 4字节数据长度 数据
+	for (; index < len; index++) {
+		// 找包头
+		if (*(int*)(buffer + index) == 0x55AA77CC) { // 找到包头
+			pck.header.magic = *(int*)(buffer + index);
+			index += 4;
+			break;
+		}
+	}
+	pck.header.cmd = *(int*)(buffer + index);
+	index += 4;
+	pck.header.body_len = *(int*)(buffer + index);
+	index += 4;
+	// 获取数据
+	if (pck.header.body_len > 0) {
+		// 创建接受缓冲区
+		ppck = (Packet*)malloc(sizeof(PacketHeader) + pck.header.body_len);
+		// 拷贝用户数据
+		memcpy(ppck->body, buffer + index, pck.header.body_len);
+		// 拷贝包头
+		memcpy(&ppck->header, &pck.header, sizeof(PacketHeader));
+		return ppck;
+	}
 }
