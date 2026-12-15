@@ -25,39 +25,17 @@ struct Packet
 Packet* ParsePacket(char* buffer, int len);
 Packet* PackPacket(int cmd, char* buffer, int buffer_len);
 int GetPacketLen(Packet* packet);
+int InitServer();
+SOCKET g_server_socket;
 
 int main() {
-	// 服务端网络编程步骤：
-	// 1 初始化socket环境
-	WSADATA wsdata;
-	WSAStartup(MAKEWORD(2, 2), &wsdata);
-	// 2 创建服务器socket AF_INET：使用IPv4 SOCK_STREAM：使用TCP协议 SOCK_DGRAM：UDP协议
-	SOCKET server_socket = socket(AF_INET, SOCK_STREAM, 0);
-	if (server_socket == INVALID_SOCKET) {
-		printf("startup server socket error\r\n");
-		return 0;
-	}
-	// 3 给服务器socket绑定地址
-	// 准备一个地址
-	SOCKADDR_IN server_addr;
-	server_addr.sin_family = AF_INET;  // IPv4协议
-	server_addr.sin_port = htons(9999); // 0~65535 端口号 / 转为网络字节序
-	server_addr.sin_addr.S_un.S_addr = inet_addr("172.26.211.87"); // 0.0.0.0 监听服务器上所有的ip
-	if (bind(server_socket, (sockaddr*)&server_addr, sizeof(SOCKADDR_IN)) == SOCKET_ERROR) {
-		printf("bind server socket error\r\n");
-		return 0;
-	}
-	// 4 开启服务器socket监听 backlog：允许完成三次握手的客户端数量
-	if (listen(server_socket, 1) == SOCKET_ERROR) {
-		printf("start listen error\r\n");
-		return 0;
-	}
+	InitServer();
 	// 5 等待客户端链接，会返回客户端socket
 	SOCKADDR_IN client_addr;
 	int client_addr_len = sizeof(SOCKADDR_IN);
 	// 会阻塞等待 等待客户端链接
 	printf("waiting client connect\r\n");
-	SOCKET client_socket = accept(server_socket, (sockaddr*)&client_addr, &client_addr_len);
+	SOCKET client_socket = accept(g_server_socket, (sockaddr*)&client_addr, &client_addr_len);
 	printf("client connect success\r\n");
 	// 6 等待客户端 socket 发送数据
 	char* buffer = (char*)malloc(RECV_BUFFER_SIZE);
@@ -101,7 +79,7 @@ int main() {
 	}
 	// 程序结束 关闭套接字
 	closesocket(client_socket);
-	closesocket(server_socket);
+	closesocket(g_server_socket);
 	// 清除网络环境
 	WSACleanup();
 	return 0;
@@ -155,4 +133,32 @@ Packet* PackPacket(int cmd, char* buffer, int buffer_len) {
 		memcpy(pck->body, buffer, buffer_len);
 	}
 	return pck;
+}
+
+int InitServer() {
+	// 服务端网络编程步骤：
+	// 1 初始化socket环境
+	WSADATA wsdata;
+	WSAStartup(MAKEWORD(2, 2), &wsdata);
+	// 2 创建服务器socket AF_INET：使用IPv4 SOCK_STREAM：使用TCP协议 SOCK_DGRAM：UDP协议
+	g_server_socket = socket(AF_INET, SOCK_STREAM, 0);
+	if (g_server_socket == INVALID_SOCKET) {
+		printf("startup server socket error\r\n");
+		return 0;
+	}
+	// 3 给服务器socket绑定地址
+	// 准备一个地址
+	SOCKADDR_IN server_addr;
+	server_addr.sin_family = AF_INET;  // IPv4协议
+	server_addr.sin_port = htons(9999); // 0~65535 端口号 / 转为网络字节序
+	server_addr.sin_addr.S_un.S_addr = inet_addr("172.26.211.87"); // 0.0.0.0 监听服务器上所有的ip
+	if (bind(g_server_socket, (sockaddr*)&server_addr, sizeof(SOCKADDR_IN)) == SOCKET_ERROR) {
+		printf("bind server socket error\r\n");
+		return 0;
+	}
+	// 4 开启服务器socket监听 backlog：允许完成三次握手的客户端数量
+	if (listen(g_server_socket, 1) == SOCKET_ERROR) {
+		printf("start listen error\r\n");
+		return 0;
+	}
 }
